@@ -27,7 +27,7 @@ Jeevanta is a centralized Government Hospital Management System designed to mana
 
 ### Database
 
-- PostgreSQL 
+- PostgreSQL
 
 ## Project Structure
 
