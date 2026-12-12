@@ -18,6 +18,7 @@ import { CheckCircle2, AlertCircle, ShieldAlert, ArrowLeft, LogOut, Info } from 
 const MainApplication = () => {
   const { 
     isAuthenticated, 
+    authChecking,
     activeTab, 
     setActiveTab,
     currentRole, 
@@ -26,6 +27,20 @@ const MainApplication = () => {
     toastMessage,
     logout 
   } = useHospital();
+
+  if (authChecking) {
+    return (
+      <div className="min-h-screen bg-[#F8FAFC] flex items-center justify-center p-6">
+        <div className="bg-white rounded-3xl border border-slate-200 shadow-sm px-10 py-8 text-center space-y-3">
+          <div className="w-10 h-10 rounded-2xl bg-[#163956] text-white flex items-center justify-center font-bold mx-auto">
+            ✚
+          </div>
+          <div className="text-sm font-bold text-[#163956]">Verifying active session...</div>
+          <div className="text-xs text-slate-500">Checking credentials against Supabase PostgreSQL</div>
+        </div>
+      </div>
+    );
+  }
 
   if (!isAuthenticated) {
     return <LoginPage />;

@@ -1,262 +1,414 @@
 import { useState } from 'react';
 import { useHospital } from '../context/HospitalContext';
-import { initialData } from '../data/mockDatabase';
-import { 
-  Download, 
-  Printer, 
+import { isSafeHttpUrl } from '../lib/rbac';
+import {
+  Download,
+  ExternalLink,
   ChevronRight,
-  FlaskConical
+  FlaskConical,
+  Upload,
+  CheckCircle2,
+  FileText,
+  Eye,
+  X,
+  Loader2,
 } from 'lucide-react';
 
 export const LaboratoryView = () => {
-  const { showToast, currentRole, hasPermission } = useHospital();
-  const [activeTab, setActiveTab] = useState('Report'); // 'Report', 'Trends', 'Notes'
-  const [viewMode, setViewMode] = useState('details'); // 'details' or 'queue'
-  const [isApproved, setIsApproved] = useState(false);
+  const {
+    currentRole,
+    currentUser,
+    hasPermission,
+    labReports,
+    uploadLabReport,
+    approveLabReport,
+  } = useHospital();
 
-  const cbc = initialData.cbcReportData;
-  const allReports = initialData.recentLabReportsList;
-  const recentReports = currentRole === 'Patient'
-    ? allReports.filter(r => r.patient === 'Ramesh Kumar')
-    : allReports;
+  const [selectedReportId, setSelectedReportId] = useState(null);
+  const [resultValue, setResultValue] = useState('');
+  const [referenceRange, setReferenceRange] = useState('Normal Reference Range');
+  const [remarks, setRemarks] = useState('');
+  const [selectedFile, setSelectedFile] = useState(null);
+  const [uploading, setUploading] = useState(false);
+  const [previewReport, setPreviewReport] = useState(null);
+
+  // Strict Patient Data Scoping: Patients ONLY see their own lab reports
+  const scopedReports =
+    currentRole === 'Patient'
+      ? labReports.filter((r) => r.patientId === currentUser?.patientCode)
+      : labReports;
+
+  const activeReport =
+    scopedReports.find((r) => r.dbId === selectedReportId) || scopedReports[0] || null;
+
+  const handleUploadSubmit = async (e) => {
+    e.preventDefault();
+    if (!activeReport) return;
+
+    setUploading(true);
+    const res = await uploadLabReport({
+      reportDbId: activeReport.dbId,
+      resultValue: resultValue.trim() || 'Within Normal Limits',
+      referenceRange: referenceRange.trim() || 'Normal Reference Range',
+      remarks: remarks.trim() || 'Specimen analyzed and verified.',
+      file: selectedFile,
+    });
+    setUploading(false);
+
+    if (res?.success) {
+      setResultValue('');
+      setRemarks('');
+      setSelectedFile(null);
+    }
+  };
 
   return (
     <div className="space-y-10 sm:space-y-12 pb-20 animate-fade-in max-w-6xl mx-auto text-slate-800">
-      {/* Header with Generous Clearances */}
+      {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-6 pb-6 sm:pb-8 border-b border-slate-200/70">
         <div>
           <h1 className="text-2xl sm:text-3xl lg:text-4xl font-bold tracking-tight text-slate-900 flex items-center gap-3.5 leading-snug">
-            <FlaskConical className="w-8 h-8 text-blue-600 shrink-0" />
-            <span>{viewMode === 'details' ? 'Laboratory Report Details' : 'Laboratory Diagnostic Queue'}</span>
+            <FlaskConical className="w-8 h-8 text-[#163956] shrink-0" />
+            <span>
+              {currentRole === 'Patient'
+                ? 'My Diagnostic Lab Reports'
+                : currentRole === 'Laboratory Technician'
+                ? 'Laboratory Workbench & Report Uploads'
+                : 'Diagnostic Laboratory Reports'}
+            </span>
           </h1>
           <div className="flex items-center gap-2.5 text-xs sm:text-sm text-slate-500 mt-2">
             <span>Laboratory</span>
             <ChevronRight className="w-4 h-4 text-slate-300" />
-            <span>Reports</span>
-            <ChevronRight className="w-4 h-4 text-slate-300" />
-            <span className="text-slate-800 font-medium">Diagnostic Record</span>
+            <span className="text-slate-800 font-medium">
+              {currentRole === 'Patient'
+                ? `Scoped to Patient ${currentUser?.patientCode || ''}`
+                : 'Live Supabase Storage ("lab-reports")'}
+            </span>
           </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-3">
-          {currentRole !== 'Patient' && (
-            <button
-              onClick={() => setViewMode(viewMode === 'details' ? 'queue' : 'details')}
-              className="px-5 py-3 text-sm font-semibold rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-800 transition-colors cursor-pointer"
-            >
-              {viewMode === 'details' ? 'View All Tests Queue' : 'View Sample CBC'}
-            </button>
-          )}
-
-          {hasPermission('upload_lab_report') && (
-            <button
-              onClick={() => showToast('Uploaded verified diagnostic report file to hospital PACS', 'success')}
-              className="inline-flex items-center gap-2 px-5 py-3 text-sm font-semibold text-white bg-purple-600 hover:bg-purple-700 rounded-2xl shadow-xs transition-colors cursor-pointer"
-            >
-              <FlaskConical className="w-4 h-4" />
-              <span>Upload Report</span>
-            </button>
-          )}
-
-          {hasPermission('review_lab_results') && (
-            <button
-              onClick={() => {
-                setIsApproved(true);
-                showToast('Diagnostic CBC report clinically reviewed and signed off by Doctor', 'success');
-              }}
-              className="inline-flex items-center gap-2 px-5 py-3 text-sm font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-2xl shadow-xs transition-colors cursor-pointer"
-            >
-              <span>{isApproved ? '✓ Sign-Off Complete' : 'Approve & Sign Off'}</span>
-            </button>
-          )}
-
-          {(hasPermission('download_own_lab_reports') || hasPermission('view_lab_reports') || hasPermission('upload_lab_report')) && (
-            <button
-              onClick={() => showToast('Downloading CBC Lab Report PDF...', 'success')}
-              className="inline-flex items-center gap-2 px-5 py-3 text-sm font-semibold text-blue-700 bg-blue-50 border border-blue-200 rounded-2xl hover:bg-blue-100 transition-colors cursor-pointer"
-            >
-              <Download className="w-4 h-4" />
-              <span>Download PDF</span>
-            </button>
-          )}
-
-          <button
-            onClick={() => showToast(`Print command sent for Diagnostic Report: ${cbc.sampleId || 'LAB2026111005'}`)}
-            className="inline-flex items-center gap-2 px-5 py-3 text-sm font-semibold text-slate-700 bg-white border border-slate-200 rounded-2xl hover:bg-slate-50 shadow-2xs transition-colors cursor-pointer"
-          >
-            <Printer className="w-4 h-4 text-slate-500" />
-            <span>Print</span>
-          </button>
         </div>
       </div>
 
-      {viewMode === 'details' ? (
-        <div className="space-y-8 sm:space-y-10">
-          {/* Patient & Sample Specimen Info Card with Generous Padding */}
-          <div className="bg-white p-8 sm:p-10 rounded-3xl border border-slate-200/80 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-8">
-            <div className="flex items-center gap-6">
-              <div className="w-16 h-16 rounded-full bg-blue-50 text-blue-700 flex items-center justify-center font-bold text-lg border-2 border-blue-100 shadow-2xs shrink-0 select-none">
-                {cbc.patientName.split(' ').filter(Boolean).map(n => n[0]).slice(0, 2).join('').toUpperCase()}
-              </div>
-              <div>
-                <div className="flex items-center gap-3">
-                  <h2 className="text-xl sm:text-2xl font-bold text-slate-900">{cbc.patientName}</h2>
-                  <span className="px-3 py-1 rounded-lg bg-blue-50 text-blue-700 text-xs font-mono font-medium border border-blue-200">
-                    {cbc.patientId}
-                  </span>
-                </div>
-                <div className="text-sm text-slate-500 mt-1.5">{cbc.ageGender}</div>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-10 text-sm border-t md:border-t-0 md:border-l border-slate-100 pt-5 md:pt-0 md:pl-10">
-              <div>
-                <span className="text-slate-400 block text-xs uppercase tracking-wider mb-1">Sample ID</span>
-                <span className="font-mono font-bold text-slate-900 text-base">{cbc.sampleId}</span>
-              </div>
-              <div>
-                <span className="text-slate-400 block text-xs uppercase tracking-wider mb-1">Collection Date</span>
-                <span className="font-semibold text-slate-900 text-base">{cbc.collectionDate}</span>
-              </div>
+      {/* Main Split: Queue Table + Selected Report / Upload Workbench */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+        {/* Left: All Scoped Lab Orders & Reports */}
+        <div className="lg:col-span-2 bg-white rounded-3xl border border-slate-200/80 shadow-xs overflow-hidden">
+          <div className="p-7 border-b border-slate-100 flex items-center justify-between">
+            <div>
+              <h2 className="text-lg font-bold text-slate-900">
+                {currentRole === 'Patient' ? 'My Lab Orders & Completed Reports' : 'Diagnostic Test Queue & Results'}
+              </h2>
+              <p className="text-xs text-slate-400 mt-0.5">
+                {scopedReports.length} record{scopedReports.length === 1 ? '' : 's'} synced from Supabase
+              </p>
             </div>
           </div>
 
-          {/* Sub Navigation Tabs with Generous Spacing */}
-          <div className="border-b border-slate-200 flex items-center gap-8 sm:gap-10 text-sm font-semibold overflow-x-auto pb-0.5">
-            {['Report', 'Trends', 'Notes'].map((tab) => (
-              <button
-                key={tab}
-                onClick={() => {
-                  setActiveTab(tab);
-                  if (tab !== 'Report') {
-                    showToast({ type: 'info', message: `The ${tab} analysis module is currently under development.` });
-                  }
-                }}
-                className={`py-4 transition-colors border-b-2 cursor-pointer text-sm ${
-                  activeTab === tab
-                    ? 'border-blue-600 text-blue-600 font-bold'
-                    : 'border-transparent text-slate-500 hover:text-slate-900'
-                }`}
-              >
-                {tab === 'Report' ? 'Complete Blood Count (CBC)' : tab}
-              </button>
-            ))}
-          </div>
-
-          {/* CBC Results Table Card with Roomy Cells */}
-          <div className="bg-white rounded-3xl border border-slate-200/80 shadow-xs overflow-hidden">
-            <div className="p-7 sm:p-9 border-b border-slate-100 flex items-center justify-between">
-              <div>
-                <h3 className="text-lg font-bold text-slate-900">Diagnostic Parameters</h3>
-                <p className="text-xs sm:text-sm text-slate-400 mt-1">Automated Analyzer Model Beckman Coulter DxH 900</p>
-              </div>
-              <span className="px-3.5 py-1.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                Verified & Completed
-              </span>
+          {scopedReports.length === 0 ? (
+            <div className="p-12 text-center text-slate-500 text-sm">
+              {currentRole === 'Patient'
+                ? 'No diagnostic lab orders or reports exist for your Patient ID yet.'
+                : 'No lab test orders have been requested by doctors yet.'}
             </div>
-
+          ) : (
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[660px] text-sm text-left">
+              <table className="w-full min-w-[640px] text-sm text-left">
                 <thead className="bg-slate-50/80 border-b border-slate-100 text-slate-500 font-semibold text-xs uppercase tracking-wider">
                   <tr>
-                    <th className="py-6 px-8">Test</th>
-                    <th className="py-6 px-8">Result</th>
-                    <th className="py-6 px-8">Reference Range</th>
-                    <th className="py-6 px-8">Status</th>
+                    <th className="py-5 px-6">Test & ID</th>
+                    <th className="py-5 px-6">Patient</th>
+                    <th className="py-5 px-6">Status</th>
+                    <th className="py-5 px-6">Report File</th>
+                    <th className="py-5 px-6 text-right">Actions</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100 text-slate-700 leading-relaxed">
-                  {cbc.rows.map((row, idx) => (
-                    <tr key={idx} className="hover:bg-slate-50/60 transition-colors">
-                      <td className="py-6 px-8 font-semibold text-slate-900">{row.test}</td>
-                      <td className="py-6 px-8 font-bold text-slate-900 tabular-nums">{row.result}</td>
-                      <td className="py-6 px-8 text-slate-500 tabular-nums">{row.reference}</td>
-                      <td className="py-6 px-8">
-                        <span className="inline-block px-3.5 py-1.5 rounded-full text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200">
-                          {row.status}
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
+                <tbody className="divide-y divide-slate-100 text-slate-700">
+                  {scopedReports.map((report) => {
+                    const isSelected = activeReport?.dbId === report.dbId;
+                    const hasValidFile = isSafeHttpUrl(report.fileUrl);
+                    return (
+                      <tr
+                        key={report.dbId}
+                        onClick={() => setSelectedReportId(report.dbId)}
+                        className={`transition-colors cursor-pointer ${
+                          isSelected ? 'bg-blue-50/50' : 'hover:bg-slate-50/60'
+                        }`}
+                      >
+                        <td className="py-5 px-6">
+                          <div className="font-bold text-slate-900">{report.test}</div>
+                          <div className="font-mono text-xs text-slate-400">
+                            {report.id} &bull; {report.requestDate}
+                          </div>
+                        </td>
+                        <td className="py-5 px-6">
+                          <div className="font-semibold text-slate-900">{report.patientName}</div>
+                          <div className="font-mono text-xs text-slate-400">{report.patientId}</div>
+                        </td>
+                        <td className="py-5 px-6">
+                          <span
+                            className={`inline-block px-3 py-1 rounded-full text-xs font-semibold border ${
+                              report.status === 'Completed'
+                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                : 'bg-amber-50 text-amber-700 border-amber-200'
+                            }`}
+                          >
+                            {report.status}
+                          </span>
+                          {report.reviewedBy && (
+                            <div className="text-[11px] text-emerald-700 font-medium mt-1">
+                              ✓ Signed by {report.reviewedBy}
+                            </div>
+                          )}
+                        </td>
+                        <td className="py-5 px-6">
+                          {hasValidFile ? (
+                            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#163956]">
+                              <FileText className="w-3.5 h-3.5" />
+                              <span className="truncate max-w-[120px]">{report.fileName || 'Report File'}</span>
+                            </span>
+                          ) : (
+                            <span className="text-xs text-slate-400">Not uploaded</span>
+                          )}
+                        </td>
+                        <td className="py-5 px-6 text-right">
+                          <div className="inline-flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
+                            {hasValidFile && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => setPreviewReport(report)}
+                                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-blue-50 text-[#163956] hover:bg-blue-100 text-xs font-semibold cursor-pointer"
+                                >
+                                  <Eye className="w-3.5 h-3.5" />
+                                  <span>View</span>
+                                </button>
+                                <a
+                                  href={report.fileUrl}
+                                  download={report.fileName || `${report.id}.pdf`}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#163956] text-white hover:bg-[#102a40] text-xs font-semibold"
+                                >
+                                  <Download className="w-3.5 h-3.5" />
+                                  <span>Download</span>
+                                </a>
+                              </>
+                            )}
+                            {hasPermission('review_lab_results') &&
+                              report.status === 'Completed' &&
+                              !report.reviewedBy && (
+                                <button
+                                  type="button"
+                                  onClick={() => approveLabReport(report.dbId)}
+                                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer"
+                                >
+                                  <CheckCircle2 className="w-3.5 h-3.5" />
+                                  <span>Sign Off</span>
+                                </button>
+                              )}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
-
-            <div className="p-6 sm:p-8 bg-slate-50/60 border-t border-slate-100 text-xs sm:text-sm text-slate-500 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <span>Technician: Rahul Mehta (Lab Technologist)</span>
-              <span>Approved by: Dr. Ananya Sharma (Pathologist)</span>
-            </div>
-          </div>
+          )}
         </div>
-      ) : (
-        /* Test Requests Queue */
-        <div className="bg-white rounded-3xl border border-slate-200/80 shadow-xs overflow-hidden">
-          <div className="p-7 sm:p-9 border-b border-slate-100 flex items-center justify-between">
-            <div>
-              <h3 className="text-lg font-bold text-slate-900">Recent Diagnostic Reports</h3>
-              <p className="text-xs sm:text-sm text-slate-400 mt-1">Showing last 5 completed diagnostic runs</p>
-            </div>
-          </div>
 
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[680px] text-sm text-left">
-              <thead className="bg-slate-50/80 border-b border-slate-100 text-slate-500 font-semibold text-xs uppercase tracking-wider">
-                <tr>
-                  <th className="py-6 px-8">Patient Name</th>
-                  <th className="py-6 px-8">Test Type</th>
-                  <th className="py-6 px-8">Date</th>
-                  <th className="py-6 px-8">Status</th>
-                  <th className="py-6 px-8 text-right">Action</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 text-slate-700 leading-relaxed">
-                {recentReports.map((report) => (
-                  <tr key={report.id} className="hover:bg-slate-50/60 transition-colors">
-                    <td className="py-6 px-8 font-semibold text-slate-900">{report.patient}</td>
-                    <td className="py-6 px-8 text-slate-600">{report.test}</td>
-                    <td className="py-6 px-8 text-slate-500 tabular-nums">{report.date}</td>
-                    <td className="py-6 px-8">
-                      <span className={`inline-block px-3.5 py-1.5 rounded-full text-xs font-medium border ${report.statusColor}`}>
-                        {report.status}
-                      </span>
-                    </td>
-                    <td className="py-6 px-8 text-right">
-                      {hasPermission('enter_lab_result') && report.status !== 'Completed' ? (
-                        <button
-                          onClick={() => {
-                            setViewMode('details');
-                            showToast(`Entering diagnostic parameters for ${report.patient}`);
-                          }}
-                          className="px-3.5 py-1.5 bg-purple-600 hover:bg-purple-700 text-white rounded-xl text-xs font-semibold cursor-pointer shadow-xs"
-                        >
-                          Enter Result
-                        </button>
-                      ) : hasPermission('review_lab_results') ? (
-                        <button
-                          onClick={() => {
-                            setViewMode('details');
-                            showToast(`Reviewing diagnostic report for ${report.patient}`);
-                          }}
-                          className="text-sm font-semibold text-blue-600 hover:text-blue-800 transition-colors cursor-pointer"
-                        >
-                          Review & Sign
-                        </button>
-                      ) : (
-                        <button
-                          onClick={() => {
-                            setViewMode('details');
-                            showToast(`Opened lab report for ${report.patient}`);
-                          }}
-                          className="text-sm font-semibold text-blue-600 hover:text-blue-800 transition-colors cursor-pointer"
-                        >
-                          {currentRole === 'Patient' ? 'View My Report' : 'View Report'}
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+        {/* Right: Report Details & Lab Tech Upload Form */}
+        <div className="bg-white p-7 sm:p-8 rounded-3xl border border-slate-200/80 shadow-xs space-y-6 h-fit">
+          {!activeReport ? (
+            <div className="text-center py-8 text-xs text-slate-400">
+              Select a diagnostic record to view details.
+            </div>
+          ) : (
+            <>
+              <div className="border-b border-slate-100 pb-4">
+                <span className="font-mono text-xs font-bold text-[#163956]">{activeReport.id}</span>
+                <h3 className="text-lg font-bold text-slate-900 mt-1">{activeReport.test}</h3>
+                <p className="text-xs text-slate-500 mt-1">
+                  Patient: <strong className="text-slate-800">{activeReport.patientName}</strong> ({activeReport.patientId})
+                </p>
+                <p className="text-xs text-slate-400 mt-0.5">Requested by: {activeReport.requestedBy}</p>
+              </div>
+
+              <div className="space-y-3 text-xs">
+                <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200/70 space-y-1.5">
+                  <div className="text-slate-400 uppercase font-bold text-[10px]">Observed Result</div>
+                  <div className="text-sm font-bold text-slate-900">
+                    {activeReport.resultValue || 'Awaiting lab analysis'}
+                  </div>
+                  <div className="text-slate-500">Reference: {activeReport.referenceRange}</div>
+                  {activeReport.remarks && (
+                    <div className="text-slate-600 pt-1">Remarks: {activeReport.remarks}</div>
+                  )}
+                </div>
+
+                {isSafeHttpUrl(activeReport.fileUrl) && (
+                  <div className="flex items-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setPreviewReport(activeReport)}
+                      className="flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-blue-50 text-[#163956] hover:bg-blue-100 font-semibold cursor-pointer"
+                    >
+                      <Eye className="w-4 h-4" />
+                      <span>View File</span>
+                    </button>
+                    <a
+                      href={activeReport.fileUrl}
+                      download={activeReport.fileName || `${activeReport.id}.pdf`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#163956] text-white hover:bg-[#102a40] font-semibold"
+                    >
+                      <Download className="w-4 h-4" />
+                      <span>Download</span>
+                    </a>
+                  </div>
+                )}
+              </div>
+
+              {/* Lab Technician Real File Upload Form */}
+              {hasPermission('upload_lab_report') && (
+                <form onSubmit={handleUploadSubmit} className="space-y-4 pt-4 border-t border-slate-100">
+                  <div className="text-xs font-bold uppercase tracking-wider text-[#163956]">
+                    Enter Result & Upload Report (PDF / JPG / PNG)
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1.5">
+                      Observed Result Value *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={resultValue}
+                      onChange={(e) => setResultValue(e.target.value)}
+                      placeholder="e.g. Hemoglobin 13.8 g/dL"
+                      className="w-full h-11 px-3.5 text-sm bg-slate-50 border border-slate-200 rounded-xl"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1.5">
+                      Reference Range
+                    </label>
+                    <input
+                      type="text"
+                      value={referenceRange}
+                      onChange={(e) => setReferenceRange(e.target.value)}
+                      placeholder="e.g. 12.0 - 16.0 g/dL"
+                      className="w-full h-11 px-3.5 text-sm bg-slate-50 border border-slate-200 rounded-xl"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1.5">
+                      Clinical Remarks
+                    </label>
+                    <textarea
+                      rows={2}
+                      value={remarks}
+                      onChange={(e) => setRemarks(e.target.value)}
+                      placeholder="Specimen notes & findings..."
+                      className="w-full p-3 text-sm bg-slate-50 border border-slate-200 rounded-xl"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1.5">
+                      Attach Diagnostic Report (PDF, JPG, PNG • Max 10 MB)
+                    </label>
+                    <input
+                      type="file"
+                      accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
+                      onChange={(e) => setSelectedFile(e.target.files?.[0] || null)}
+                      className="w-full text-xs text-slate-600 file:mr-3 file:py-2 file:px-3.5 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-[#eaf1f7] file:text-[#163956] hover:file:bg-[#dbe7f2] cursor-pointer"
+                    />
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={uploading}
+                    className="w-full h-12 bg-[#163956] hover:bg-[#102a40] disabled:opacity-50 text-white rounded-2xl text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    {uploading ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                        <span>Uploading to Supabase Storage...</span>
+                      </>
+                    ) : (
+                      <>
+                        <Upload className="w-4 h-4" />
+                        <span>Publish Result & Upload File</span>
+                      </>
+                    )}
+                  </button>
+                </form>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+
+      {/* Cross-Device Report File Viewer Modal */}
+      {previewReport && isSafeHttpUrl(previewReport.fileUrl) && (
+        <div className="fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl border border-slate-200 shadow-2xl max-w-4xl w-full max-h-[90vh] flex flex-col overflow-hidden">
+            <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between gap-4">
+              <div>
+                <h3 className="font-bold text-slate-900 text-base">{previewReport.test}</h3>
+                <p className="text-xs text-slate-500">
+                  {previewReport.patientName} ({previewReport.patientId}) &bull; {previewReport.fileName}
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <a
+                  href={previewReport.fileUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-800"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  <span>Open Tab</span>
+                </a>
+                <a
+                  href={previewReport.fileUrl}
+                  download={previewReport.fileName || `${previewReport.id}.pdf`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#163956] hover:bg-[#102a40] text-xs font-semibold text-white"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Download</span>
+                </a>
+                <button
+                  onClick={() => setPreviewReport(null)}
+                  className="p-2 rounded-xl text-slate-400 hover:text-slate-800 hover:bg-slate-100 cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+            </div>
+
+            <div className="flex-1 bg-slate-100 p-4 overflow-auto flex items-center justify-center min-h-[420px]">
+              {previewReport.fileMime?.startsWith('image/') ||
+              /\.(jpg|jpeg|png)$/i.test(previewReport.fileName || '') ? (
+                <img
+                  src={previewReport.fileUrl}
+                  alt={previewReport.test}
+                  className="max-w-full max-h-[70vh] rounded-xl shadow-sm object-contain"
+                />
+              ) : (
+                <iframe
+                  src={previewReport.fileUrl}
+                  title={previewReport.test}
+                  className="w-full h-[70vh] rounded-xl bg-white border border-slate-200"
+                />
+              )}
+            </div>
           </div>
         </div>
       )}

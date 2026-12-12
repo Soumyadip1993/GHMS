@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { useHospital } from '../../context/HospitalContext';
-import { initialData } from '../../data/mockDatabase';
+import { ROLE_AUTHORIZED_TABS } from '../../lib/rbac';
 import { 
   LayoutDashboard, 
   Users, 
@@ -126,8 +126,8 @@ export const Sidebar = () => {
     }
   };
 
-  // Dynamically derive authorized navigation items for ANY role defined in initialData
-  const authorizedTabIds = initialData.roleAuthorizedTabs?.[currentRole] || ['Dashboard'];
+  // Dynamically derive authorized navigation items for ANY role defined in rbac.js
+  const authorizedTabIds = ROLE_AUTHORIZED_TABS[currentRole] || ['Dashboard'];
   const navItems = authorizedTabIds
     .filter((tabId) => isAuthorizedTab(tabId) && tabRegistry[tabId])
     .map((tabId) => {

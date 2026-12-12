@@ -1,0 +1,6 @@
+{
+  "summary":  "Implementation plan to upgrade Jeevanta GHMS to a real multi-user web app backed by Supabase PostgreSQL and Supabase Storage, with strict pgcrypto RPC authentication, 5 exact seeded staff accounts, strict 7-role RBAC enforcement, cross-device lab report uploads, and GitHub Pages + keep-alive workflows.",
+  "updatedAt":  "2026-12-12T14:16:18.885130036Z",
+  "requestFeedback":  true,
+  "userFacing":  true
+}
